@@ -10,6 +10,7 @@ from memory import (
     load_memories,
     save_memories,
 )
+from mcp_client import MCPManager
 from tools import TOOL_DECLARATIONS, execute_tool
 
 load_dotenv()
@@ -26,7 +27,7 @@ def load_system_prompt() -> str:
 
 
 class EchoAgent:
-    def __init__(self, model: str = MODEL):
+    def __init__(self, model: str = MODEL, mcp_profile: str = "core"):
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             raise RuntimeError("GEMINI_API_KEY is missing. Add it to .env and try again.")
@@ -36,6 +37,15 @@ class EchoAgent:
         self.memories: list[str] = load_memories()
         self.last_interaction_id: str | None = None
         self.session_notes: list[tuple[str, str]] = []
+        self.mcp = MCPManager()
+        self.mcp_tools: list[dict] = self.mcp.connect(profile=mcp_profile)
+
+    def switch_mode(self, profile: str) -> list[dict]:
+        self.mcp_tools = self.mcp.switch_profile(profile)
+        return self.mcp_tools
+
+    def _all_tools(self) -> list[dict]:
+        return TOOL_DECLARATIONS + self.mcp_tools
 
     def _build_system_instruction(self) -> str:
         return self.base_system_prompt + format_memories_for_prompt(self.memories)
@@ -52,7 +62,7 @@ class EchoAgent:
             kwargs = {
                 "model": self.model,
                 "system_instruction": self._build_system_instruction(),
-                "tools": TOOL_DECLARATIONS,
+                "tools": self._all_tools(),
                 "input": next_input,
             }
             if self.last_interaction_id:
@@ -69,11 +79,16 @@ class EchoAgent:
             tool_results = []
             for call in calls:
                 args = dict(getattr(call, "arguments", None) or {})
-                result_text, is_error = execute_tool(call.name, args)
+                if self.mcp.has_tool(call.name):
+                    result_text, is_error = self.mcp.call_tool(call.name, args)
+                    label = "MCP Tool"
+                else:
+                    result_text, is_error = execute_tool(call.name, args)
+                    label = "Tool"
                 if call.name == "remember_fact" and not is_error:
                     self.memories = load_memories()
                 preview = result_text.replace("\n", " ")[:100]
-                print(f"[Tool] {call.name}({args}) -> {preview}")
+                print(f"[{label}] {call.name}({args}) -> {preview}")
                 step = {
                     "type": "function_result",
                     "name": call.name,
@@ -151,3 +166,6 @@ class EchoAgent:
             self.consolidate_memory()
         self.last_interaction_id = None
         self.session_notes.clear()
+
+    def close(self) -> None:
+        self.mcp.close()

@@ -1,11 +1,16 @@
 from brain import EchoAgent
+from graph_rag import build_graph
+from mcp_client import MCP_PROFILES
 from rag import build_index
 
 
 def print_help() -> None:
     print(
         "\nCommands:\n"
-        "  /index           Build/refresh RAG index from knowledge/ and notes/\n"
+        "  /mode            Show active MCP mode and available modes\n"
+        "  /mode <name>     Switch MCP tool group (core, coding, web, google, ms365, all)\n"
+        "  /mcp             List connected MCP servers and discovered tools\n"
+        "  /index           Build/refresh RAG index & graph from knowledge/ and notes/\n"
         "  /memory          Show saved long-term memories\n"
         "  /remember <fact> Manually save an important fact\n"
         "  /reset           Save important info & start a fresh chat\n"
@@ -15,10 +20,14 @@ def print_help() -> None:
 
 
 def main() -> None:
-    agent = EchoAgent()
-    print(f"ECHO is online (model: {agent.model}).")
+    agent = EchoAgent(mcp_profile="core")
+    print(f"ECHO is online (model: {agent.model} | mode: {agent.mcp.active_profile}).")
     print(f"Loaded {len(agent.memories)} long-term memor{'y' if len(agent.memories) == 1 else 'ies'}.")
-    print("Type /help for commands, or /exit to quit.\n")
+    print(
+        f"Connected {len(agent.mcp.connected_servers)} MCP server(s), "
+        f"{len(agent.mcp_tools)} MCP tool(s)."
+    )
+    print("Type /help for commands, /mode <name> to switch tools, or /exit to quit.\n")
 
     try:
         while True:
@@ -39,12 +48,47 @@ def main() -> None:
                 print_help()
                 continue
 
-            if lower == "/index":
-                print("ECHO: Indexing knowledge/ and notes/...")
-                stats = build_index()
+            if lower == "/mode":
+                print(f"ECHO: Active mode is '{agent.mcp.active_profile}'.")
+                print(f"Available modes: {', '.join(MCP_PROFILES.keys())}\n")
+                continue
+
+            if lower.startswith("/mode "):
+                target = user_input[len("/mode "):].strip().lower()
+                if target not in MCP_PROFILES:
+                    print(f"ECHO: Unknown mode '{target}'. Choose from: {', '.join(MCP_PROFILES.keys())}\n")
+                    continue
+                print(f"ECHO: Switching MCP mode to '{target}'...")
+                agent.switch_mode(target)
                 print(
-                    f"ECHO: Indexed {stats['documents']} document(s) into "
-                    f"{stats['chunks']} chunk(s) ({stats['model']}, {stats['dimensions']} dims).\n"
+                    f"ECHO: Mode '{target}' active — connected {len(agent.mcp.connected_servers)} "
+                    f"server(s) ({', '.join(agent.mcp.connected_servers)}), {len(agent.mcp_tools)} MCP tool(s).\n"
+                )
+                continue
+
+            if lower == "/mcp":
+                if not agent.mcp_tools:
+                    print("ECHO: No active MCP tools connected.")
+                else:
+                    print(f"ECHO (Active MCP servers: {', '.join(agent.mcp.connected_servers)}):")
+                    for t in agent.mcp_tools:
+                        print(f"  - {t['name']}: {t['description']}")
+                if agent.mcp.disabled_servers:
+                    print(f"Disabled (ready to enable): {', '.join(agent.mcp.disabled_servers)}")
+                print()
+                continue
+
+            if lower == "/index":
+                print("ECHO: Building vector index and knowledge graph from knowledge/ and notes/...")
+                stats = build_index()
+                gstats = build_graph()
+                print(
+                    f"ECHO: Vector RAG indexed {stats['documents']} doc(s) into "
+                    f"{stats['chunks']} chunk(s) ({stats['model']}, {stats['dimensions']} dims)."
+                )
+                print(
+                    f"ECHO: Graph RAG extracted {gstats['entities']} entities and "
+                    f"{gstats['triples']} relationships.\n"
                 )
                 continue
 
@@ -85,6 +129,7 @@ def main() -> None:
             print("ECHO: Saving important facts to long-term memory...")
             agent.consolidate_memory()
             print(f"Saved. Long-term memory now has {len(agent.memories)} item(s).")
+        agent.close()
         print("Goodbye!")
 
 

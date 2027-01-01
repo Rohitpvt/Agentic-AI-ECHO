@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from memory import add_memory
 from rag import search_knowledge as rag_search_knowledge
+from graph_rag import query_graph as graph_query
 
 BASE_DIR = Path(__file__).parent
 NOTES_DIR = BASE_DIR / "notes"
@@ -147,6 +148,10 @@ def search_knowledge(query: str, top_k: int = 3) -> str:
     return rag_search_knowledge(query, top_k=int(top_k))
 
 
+def query_graph(entity: str, depth: int = 2) -> str:
+    return graph_query(entity, depth=int(depth))
+
+
 # --- Tool registry & Interactions API declarations ---
 
 TOOL_REGISTRY = {
@@ -160,6 +165,7 @@ TOOL_REGISTRY = {
     "complete_task": complete_task,
     "remember_fact": remember_fact,
     "search_knowledge": search_knowledge,
+    "query_graph": query_graph,
 }
 
 TOOL_DECLARATIONS = [
@@ -265,6 +271,19 @@ TOOL_DECLARATIONS = [
                 "top_k": {"type": "integer", "description": "Number of top chunks to return (default 3)."},
             },
             "required": ["query"],
+        },
+    },
+    {
+        "type": "function",
+        "name": "query_graph",
+        "description": "Traverse the knowledge graph around an entity (e.g. a project, technology, certification, or person) to discover multi-hop relationships across documents.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "entity": {"type": "string", "description": "Entity or concept name to traverse from (e.g., 'Python', 'AI Study Portal', 'Rohit')."},
+                "depth": {"type": "integer", "description": "Number of hops to traverse (1 to 3, default 2)."},
+            },
+            "required": ["entity"],
         },
     },
 ]
